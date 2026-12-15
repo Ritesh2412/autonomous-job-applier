@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Autonomous Job Auto-Applier</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
+        .container { max-width: 1150px; margin: 0 auto; }
+        h1, h2 { color: #f8fafc; }
+        .card { background: #1e293b; border-radius: 10px; padding: 20px; margin-bottom: 24px; border: 1px solid #334155; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+        label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+        input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+        textarea { min-height: 80px; resize: vertical; }
+        button { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+        button:hover { background: #1d4ed8; }
+        button.secondary { background: #059669; }
+        .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+        .stat-box { background: #0f172a; padding: 12px 16px; border-radius: 8px; border: 1px solid #334155; min-width: 110px; }
+        .stat-box strong { display: block; font-size: 20px; color: #38bdf8; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; }
+        .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+        .SUBMITTED { background: #065f46; color: #6ee7b7; }
+        .MATCHED, .APPLYING { background: #1e40af; color: #93c5fd; }
+        .NEEDS_ATTENTION { background: #92400e; color: #fcd34d; }
+        .SKIPPED, .FAILED { background: #7f1d1d; color: #fca5a5; }
+        .DISCOVERED { background: #334155; color: #cbd5e1; }
+        a { color: #38bdf8; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h1>Autonomous Job Auto-Applier</h1>
+        <button class="secondary" onclick="runNow()">Run Discovery &amp; Auto-Apply Now</button>
+    </div>
+
+    <!-- One-time Candidate Profile Setup -->
+    <div class="card">
+        <h2>1. Candidate Profile &amp; Preferences</h2>
+        <div class="grid">
+            <div><label>Full Name</label><input id="fullName" placeholder="Aarav Sharma" /></div>
+            <div><label>Email</label><input id="email" placeholder="aarav@example.com" /></div>
+            <div><label>Phone</label><input id="phone" placeholder="+91-9876543210" /></div>
+            <div><label>Location</label><input id="location" placeholder="Bengaluru, India" /></div>
+            <div><label>Years of Experience (e.g. 1.5)</label><input id="yearsOfExperience" type="number" step="0.1" value="1.5" /></div>
+            <div><label>Min Match Score (0-100)</label><input id="minMatchScore" type="number" value="75" /></div>
+            <div><label>Current CTC</label><input id="currentCtc" placeholder="6 LPA" /></div>
+            <div><label>Expected CTC</label><input id="expectedCtc" placeholder="10 LPA" /></div>
+            <div><label>Notice Period (Days)</label><input id="noticePeriodDays" type="number" value="30" /></div>
+            <div><label>LinkedIn URL</label><input id="linkedinUrl" placeholder="https://linkedin.com/in/..." /></div>
+            <div><label>GitHub URL</label><input id="githubUrl" placeholder="https://github.com/..." /></div>
+            <div><label>Base Resume PDF Path</label><input id="baseResumePath" value="./resumes/base-resume.pdf" /></div>
+            <div><label>Work Authorization</label><input id="workAuthorization" value="Authorized to work in India" /></div>
+            <div>
+                <label>Auto-Submit Mode</label>
+                <select id="autoSubmitEnabled">
+                    <option value="true">Enabled (Full Auto-Submit)</option>
+                    <option value="false">Disabled (Pause Before Submit)</option>
+                </select>
+            </div>
+        </div>
+        <div style="margin-top:12px;">
+            <label>Primary Tech Stack (comma-separated)</label>
+            <input id="primaryTechStack" placeholder="Java, Spring Boot, Microservices, MariaDB, REST API, Docker, Git" />
+        </div>
+        <div style="margin-top:12px;">
+            <label>Target Roles (comma-separated)</label>
+            <input id="targetRoles" placeholder="Java Developer, Backend Engineer, Spring Boot Developer, SDE-1" />
+        </div>
+        <div style="margin-top:12px;">
+            <label>Master Projects &amp; Achievements Summary (used by AI to tailor PDF &amp; answer questions)</label>
+            <textarea id="masterResumeSummary" placeholder="Built Spring Boot microservices handling 50k req/day, integrated MariaDB &amp; Kafka..."></textarea>
+        </div>
+        <div style="margin-top:14px;">
+            <button onclick="saveProfile()">Save Candidate Profile</button>
+            <span id="saveMsg" style="margin-left:12px; color:#6ee7b7; font-size:13px;"></span>
+        </div>
+    </div>
+
+    <!-- Live Application Tracker -->
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2>2. Autonomous Pipeline Tracker</h2>
+            <select id="statusFilter" style="width:200px;" onchange="loadJobs()">
+                <option value="">All Statuses</option>
+                <option value="SUBMITTED">SUBMITTED</option>
+                <option value="NEEDS_ATTENTION">NEEDS_ATTENTION</option>
+                <option value="MATCHED">MATCHED</option>
+                <option value="SKIPPED">SKIPPED</option>
+                <option value="FAILED">FAILED</option>
+            </select>
+        </div>
+        <div class="stats" id="statsBar"></div>
+        <table>
+            <thead>
+            <tr>
+                <th>Company</th>
+                <th>Role</th>
+                <th>Source</th>
+                <th>Score</th>
+                <th>Status</th>
+                <th>Notes</th>
+                <th>Action</th>
+            </tr>
+            </thead>
+            <tbody id="jobsTable"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const fields = [
+        "fullName","email","phone","location","yearsOfExperience","minMatchScore",
+        "currentCtc","expectedCtc","noticePeriodDays","linkedinUrl","githubUrl",
+        "baseResumePath","workAuthorization","primaryTechStack","targetRoles","masterResumeSummary"
+    ];
+
+    async function loadProfile() {
+        const res = await fetch('/api/profile');
+        if (res.status === 200) {
+            const data = await res.json();
+            fields.forEach(f => { if (data[f] !== null && data[f] !== undefined) document.getElementById(f).value = data[f]; });
+            document.getElementById('autoSubmitEnabled').value = String(data.autoSubmitEnabled);
+        }
+    }
+
+    async function saveProfile() {
+        const payload = {};
+        fields.forEach(f => payload[f] = document.getElementById(f).value);
+        payload.yearsOfExperience = parseFloat(payload.yearsOfExperience || 0);
+        payload.minMatchScore = parseInt(payload.minMatchScore || 75);
+        payload.noticePeriodDays = parseInt(payload.noticePeriodDays || 0);
+        payload.autoSubmitEnabled = document.getElementById('autoSubmitEnabled').value === 'true';
+
+        await fetch('/api/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        document.getElementById('saveMsg').textContent = 'Profile saved!';
+        setTimeout(() => document.getElementById('saveMsg').textContent = '', 3000);
+    }
+
+    async function runNow() {
+        const res = await fetch('/api/dashboard/run-now', { method: 'POST' });
+        const data = await res.json();
+        alert(data.message);
+        loadDashboard();
+    }
+
+    async function markSubmitted(id) {
+        await fetch(`/api/dashboard/jobs/${id}/status?status=SUBMITTED`, { method: 'PATCH' });
+        loadDashboard();
+    }
+
+    async function loadDashboard() {
+        const statsRes = await fetch('/api/dashboard/stats');
+        const stats = await statsRes.json();
+        document.getElementById('statsBar').innerHTML = Object.entries(stats)
+            .map(([k, v]) => `<div class="stat-box"><strong>${v}</strong><span>${k}</span></div>`).join('');
+
+        const filter = document.getElementById('statusFilter').value;
+        const jobsRes = await fetch('/api/dashboard/jobs' + (filter ? `?status=${filter}` : ''));
+        const jobs = await jobsRes.json();
+        document.getElementById('jobsTable').innerHTML = jobs.map(j => `
+      <tr>
+        <td>${j.companyName}</td>
+        <td><a href="${j.jobUrl}" target="_blank">${j.roleTitle}</a></td>
+        <td>${j.sourcePlatform}</td>
+        <td>${j.matchScore ?? '-'}%</td>
+        <td><span class="badge ${j.status}">${j.status}</span></td>
+        <td>${j.statusNotes ?? ''}</td>
+        <td>${j.status === 'NEEDS_ATTENTION' ? `<button onclick="markSubmitted(${j.id})">Mark Submitted</button>` : '-'}</td>
+      </tr>
+    `).join('');
+    }
+
+    loadProfile();
+    loadDashboard();
+    setInterval(loadDashboard, 15000);
+</script>
+</body>
+</html>
